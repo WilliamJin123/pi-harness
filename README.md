@@ -1,11 +1,12 @@
 # pi-harness
 
-Three Claude Code parts that [pi](https://pi.dev) lacks, for people moving their Claude Code setup to pi. Use it with [pi-code](https://github.com/ilovepixelart/pi-code) for hooks and [@tintinweb/pi-subagents](https://github.com/tintinweb/pi-subagents) for subagents. pi-harness covers what those two leave open.
+Claude Code parts that [pi](https://pi.dev) lacks, for people moving their Claude Code setup to pi. Use it with [pi-code](https://github.com/ilovepixelart/pi-code) for hooks and [@tintinweb/pi-subagents](https://github.com/tintinweb/pi-subagents) for subagents. pi-harness covers what those two leave open.
 
 | Part | What it does |
 |---|---|
 | `skill-commands` | A SKILL.md line that is only ``!`cmd` `` becomes the command's output, as in Claude Code. This runs when the model reads a loaded skill's SKILL.md and when you type `/skill:name`. pi-code expands only `/skill:name` for `.claude/skills`. Only skills that pi loaded run, so a stray SKILL.md in a cloned repo runs nothing. |
 | `subagent-stop` | Runs your Claude Code `SubagentStop` hooks (`~/.claude/settings.json`) when a tintinweb subagent ends. The hook gets Claude's payload. `agent_transcript_path` points to a Claude-format copy of the agent's session, so a hook that parses transcripts works unchanged. |
+| `usage-log` | Opt-in, for comparing providers: `piHarness.usageLog` (a file path) gets one JSON line per model message (tokens, cache reads and writes) and per plan-limit reading (the `anthropic-ratelimit-unified-*` headers that claude-bridge passes on). `/usage-mark <label>` tags the lines after it. `usage-report [log]` prints a table per label and provider: tokens, cache hit share, and weekly utilization at the start and end. Marks apply in log order, so run one session at a time. |
 | `env` | Sets the variables in `piHarness.env` (pi settings) for the session and its tools. You name each key, so Claude's `CLAUDE_CODE_*` switches never reach the Claude Code child that a bridge provider starts. |
 
 ## Install

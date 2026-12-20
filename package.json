@@ -1,15 +1,42 @@
 {
   "name": "@william_jin/pi-harness",
   "version": "0.1.0",
-  "description": "Claude Code parts pi lacks: skill !`cmd` lines, SubagentStop hooks for tintinweb subagents, a settings env block.",
-  "keywords": ["pi-package", "pi", "claude-code", "skills", "hooks"],
+  "description": "Claude Code parts pi lacks: skill !`cmd` lines, SubagentStop hooks for tintinweb subagents, a settings env block, a spend log.",
+  "keywords": [
+    "pi-package",
+    "pi",
+    "claude-code",
+    "skills",
+    "hooks"
+  ],
   "license": "MIT",
   "type": "module",
-  "repository": { "type": "git", "url": "git+https://github.com/WilliamJin123/pi-harness.git" },
-  "files": ["extensions", "lib", "README.md", "LICENSE"],
-  "pi": {
-    "extensions": ["./extensions/env.ts", "./extensions/skill-commands.ts", "./extensions/subagent-stop.ts"]
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/WilliamJin123/pi-harness.git"
   },
-  "peerDependencies": { "@earendil-works/pi-coding-agent": "*" },
-  "scripts": { "test": "node --experimental-strip-types --test tests/*.test.ts" }
+  "files": [
+    "extensions",
+    "lib",
+    "README.md",
+    "LICENSE",
+    "bin"
+  ],
+  "pi": {
+    "extensions": [
+      "./extensions/env.ts",
+      "./extensions/skill-commands.ts",
+      "./extensions/subagent-stop.ts",
+      "./extensions/usage-log.ts"
+    ]
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-coding-agent": "*"
+  },
+  "scripts": {
+    "test": "node --experimental-strip-types --test tests/*.test.ts"
+  },
+  "bin": {
+    "usage-report": "bin/usage-report.mjs"
+  }
 }
