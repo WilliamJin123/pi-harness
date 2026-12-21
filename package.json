@@ -1,7 +1,7 @@
 {
   "name": "@william_jin/pi-harness",
-  "version": "0.2.0",
-  "description": "Claude Code parts pi lacks: skill !`cmd` lines, SubagentStop hooks for tintinweb subagents, a settings env block, a spend log, plan limits in the footer.",
+  "version": "0.3.0",
+  "description": "Claude Code parts pi lacks: skill !`cmd` lines, SubagentStop hooks for tintinweb subagents, a settings env block, a spend log, a one-line footer.",
   "keywords": [
     "pi-package",
     "pi",
@@ -28,7 +28,7 @@
       "./extensions/skill-commands.ts",
       "./extensions/subagent-stop.ts",
       "./extensions/usage-log.ts",
-      "./extensions/plan-limits.ts"
+      "./extensions/footer.ts"
     ]
   },
   "peerDependencies": {
