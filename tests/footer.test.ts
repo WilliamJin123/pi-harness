@@ -1,17 +1,20 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { footerLine } from "../lib/footer.ts";
+import { footerLine, place } from "../lib/footer.ts";
 
-test("the status line goes first; the rest keep their order on one row", () => {
+test("folder first, then the status line, then the rest in order, on one row", () => {
 	const s = new Map([
 		["subagents", "1 agent"],
 		["pi-code-status", "Opus 5.5 · high · 7d 26%"],
 		["empty", "  "],
 		["voice", "mic\non"],
 	]);
-	assert.equal(footerLine(s, (t) => t), "Opus 5.5 · high · 7d 26% · 1 agent · mic on");
+	assert.equal(footerLine("~/x", s, (t) => t), "~/x · Opus 5.5 · high · 7d 26% · 1 agent · mic on");
+	assert.equal(footerLine("", new Map(), (t) => t), "");
 });
 
-test("no statuses: an empty row", () => {
-	assert.equal(footerLine(new Map(), (t) => t), "");
+test("place: home as ~, the branch in brackets", () => {
+	assert.equal(place("/u/w/Documents/pi-harness", "/u/w", "main"), "~/Documents/pi-harness (main)");
+	assert.equal(place("/u/w", "/u/w", null), "~");
+	assert.equal(place("/u/wx", "/u/w", undefined), "/u/wx");
 });
