@@ -30,3 +30,10 @@ test("an entry already set stays", () => {
 	inherit("claude-bridge", [model("claude-opus-5-6", M), model("claude-opus-5-7", 300_000)], json, tokens(), none);
 	assert.equal(json.providers["claude-bridge"].modelOverrides["claude-opus-5-7"].contextWindow, 300_000);
 });
+
+test("a window set by hand goes on to a version with a larger one; a catalog window never shrinks it", () => {
+	const json: any = { providers: { "claude-bridge": { modelOverrides: { "claude-opus-5-6": { contextWindow: 458_000 } } } } };
+	const models = [model("claude-opus-5-6", 458_000), model("claude-opus-5-7", M), model("claude-haiku-4-5", 200_000), model("claude-haiku-5-5", M)];
+	assert.deepEqual(inherit("claude-bridge", models, json, {}, none), ["claude-opus-5-7"]);
+	assert.equal(json.providers["claude-bridge"].modelOverrides["claude-opus-5-7"].contextWindow, 458_000);
+});

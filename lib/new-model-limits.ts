@@ -29,7 +29,10 @@ export function inherit(provider: string, models: Sized[], modelsJson: Obj, sett
 	for (const { next, prev } of successors(models.filter((m) => m.provider === provider))) {
 		const window = Math.min(prev.contextWindow, declared(next.id) ?? prev.contextWindow);
 		const overrides = modelsJson.providers?.[provider]?.modelOverrides ?? {};
-		if (next.contextWindow < window && overrides[next.id]?.contextWindow === undefined) {
+		// A window set by hand goes on, also when it is under the new version's own.
+		const byHand = overrides[prev.id]?.contextWindow !== undefined;
+		const take = next.contextWindow < window || (byHand && next.contextWindow !== window);
+		if (take && overrides[next.id]?.contextWindow === undefined) {
 			modelsJson.providers ??= {};
 			modelsJson.providers[provider] ??= {};
 			modelsJson.providers[provider].modelOverrides = { ...overrides, [next.id]: { ...overrides[next.id], contextWindow: window } };
@@ -38,7 +41,7 @@ export function inherit(provider: string, models: Sized[], modelsJson: Obj, sett
 		const tokens = settings.compaction?.modelOverrides;
 		const old = tokens?.[`${provider}/${prev.id}`];
 		// The old numbers fit only the same window.
-		if (old && !tokens[`${provider}/${next.id}`] && Math.max(next.contextWindow, window) === prev.contextWindow) {
+		if (old && !tokens[`${provider}/${next.id}`] && (take ? window : next.contextWindow) === prev.contextWindow) {
 			tokens[`${provider}/${next.id}`] = { ...old };
 			changed.add(next.id);
 		}
