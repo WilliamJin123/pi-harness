@@ -32,7 +32,8 @@ export function inherit(provider: string, models: Sized[], modelsJson: Obj, sett
 		// A window set by hand goes on, also when it is under the new version's own.
 		const byHand = overrides[prev.id]?.contextWindow !== undefined;
 		const take = next.contextWindow < window || (byHand && next.contextWindow !== window);
-		if (take && overrides[next.id]?.contextWindow === undefined) {
+		const set = overrides[next.id]?.contextWindow;
+		if (take && set === undefined) {
 			modelsJson.providers ??= {};
 			modelsJson.providers[provider] ??= {};
 			modelsJson.providers[provider].modelOverrides = { ...overrides, [next.id]: { ...overrides[next.id], contextWindow: window } };
@@ -41,7 +42,7 @@ export function inherit(provider: string, models: Sized[], modelsJson: Obj, sett
 		const tokens = settings.compaction?.modelOverrides;
 		const old = tokens?.[`${provider}/${prev.id}`];
 		// The old numbers fit only the same window.
-		if (old && !tokens[`${provider}/${next.id}`] && (take ? window : next.contextWindow) === prev.contextWindow) {
+		if (old && !tokens[`${provider}/${next.id}`] && (set ?? (take ? window : next.contextWindow)) === prev.contextWindow) {
 			tokens[`${provider}/${next.id}`] = { ...old };
 			changed.add(next.id);
 		}

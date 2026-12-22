@@ -37,3 +37,10 @@ test("a window set by hand goes on to a version with a larger one; a catalog win
 	assert.deepEqual(inherit("claude-bridge", models, json, {}, none), ["claude-opus-5-7"]);
 	assert.equal(json.providers["claude-bridge"].modelOverrides["claude-opus-5-7"].contextWindow, 458_000);
 });
+
+test("a set window smaller than the old one never takes the old reserve", () => {
+	const json: any = { providers: { "claude-bridge": { modelOverrides: { "claude-opus-5-7": { contextWindow: 458_000 } } } } };
+	const settings = tokens();
+	assert.deepEqual(inherit("claude-bridge", [model("claude-opus-5-6", M), model("claude-opus-5-7", 458_000)], json, settings, none), []);
+	assert.equal(settings.compaction.modelOverrides["claude-bridge/claude-opus-5-7"], undefined);
+});
