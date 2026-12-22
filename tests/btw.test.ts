@@ -11,7 +11,7 @@ test("a turn with a tool call still open is left out, and the question names the
 	const open = settled([...done, calls("b", "c"), result("b")]);
 	assert.deepEqual(open.messages, done);
 	assert.deepEqual(open.running.map((c) => c.id), ["c"]);
-	assert.match(sideQuestion("why?", [{ type: "toolCall", name: "bash", arguments: { command: "sleep 9" } }]), /^why\?[^]*bash \{"command":"sleep 9"\}/);
+	assert.match(sideQuestion("why?", [{ type: "toolCall", name: "bash", arguments: { command: "sleep 9" } }], ["read"]), /^why\?[^]*bash \{"command":"sleep 9"\}/);
 	assert.equal(settled([...done, calls("b", "c"), result("b"), result("c")]).messages.length, 6);
 	assert.deepEqual(settled([user]), { messages: [user], running: [] });
 });

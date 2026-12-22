@@ -1,5 +1,5 @@
-// The request behind /btw: the session's own messages plus one question, so the prompt cache
-// of the main conversation serves it.
+// The requests behind /btw: the session's own messages plus the side chat, so the prompt cache
+// of the main conversation serves them.
 
 interface Msg {
 	role: string;
@@ -23,9 +23,10 @@ export function settled<T extends Msg>(messages: T[]): { messages: T[]; running:
 	return { messages: running.length ? messages.slice(0, at) : messages, running };
 }
 
-export function sideQuestion(question: string, running: Call[]): string {
+/** The first question, with the rules of a side chat. A follow-up goes out as typed. */
+export function sideQuestion(question: string, running: Call[], tools: string[]): string {
 	const now = running.map((c) => `${c.name} ${JSON.stringify(c.arguments)}`.slice(0, 300)).join("\n");
-	return `${question}\n\n(A side question from the user, while the work goes on. Answer it from the conversation so far, in a few sentences. You have no tools for this answer, so call none. Do not go on with the task.${now ? ` These tool calls of yours are running right now:\n${now}` : ""})`;
+	return `${question}\n\n(A side question from the user, while the work goes on. Answer in a few sentences, from the conversation or, when that is not enough, from what you look up. Here you can only look. Of your tools, these work: ${tools.join(", ")}.${tools.includes("bash") ? " bash runs in a sandbox: no writes, no network." : ""} Any other call is refused. The same holds for follow-up questions. Do not go on with the task.${now ? ` These tool calls of yours are running right now:\n${now}` : ""})`;
 }
 
 interface BridgeSessions {
