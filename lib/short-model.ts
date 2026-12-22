@@ -15,3 +15,11 @@ export function newestOf(name: unknown, provider: string | undefined, models: Mo
 		.sort((a, b) => b.id.localeCompare(a.id, "en", { numeric: true }))[0];
 	return newest && `${newest.provider}/${newest.id}`;
 }
+
+/** A workflow script with each bare `model: "opus"` made a full id; the same text when there is none. */
+export function newestInScript(script: string, provider: string | undefined, models: Model[]): string {
+	return script.replace(/(\bmodel\b["']?\s*[:=]\s*)(["'`])([a-z]+)\2/gi, (all, key, quote, name) => {
+		const model = newestOf(name, provider, models);
+		return model ? key + quote + model + quote : all;
+	});
+}
