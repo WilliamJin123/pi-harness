@@ -25,6 +25,7 @@
   "pi": {
     "extensions": [
       "./extensions/env.ts",
+      "./extensions/short-models.ts",
       "./extensions/skill-commands.ts",
       "./extensions/subagent-stop.ts",
       "./extensions/usage-log.ts",
