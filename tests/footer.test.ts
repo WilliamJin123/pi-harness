@@ -9,8 +9,9 @@ test("folder first, then the status line, then the rest in order, on one row", (
 		["empty", "  "],
 		["voice", "mic\non"],
 	]);
-	assert.equal(footerLine("~/x", s, (t) => t), "~/x · Opus 5.5 · high · 7d 26% · 1 agent · mic on");
-	assert.equal(footerLine("", new Map(), (t) => t), "");
+	assert.equal(footerLine(undefined, "~/x", s, (t) => t), "~/x · Opus 5.5 · high · 7d 26% · 1 agent · mic on");
+	assert.equal(footerLine(undefined, "", new Map(), (t) => t), "");
+	assert.equal(footerLine("fix login", "~/x", new Map([["a", "1"]]), (t) => `<${t}>`, (t) => `[${t}]`), "[fix login]< · ><~/x>< · ><1>");
 });
 
 test("place: home as ~, the branch in brackets", () => {

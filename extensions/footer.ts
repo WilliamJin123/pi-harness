@@ -1,4 +1,4 @@
-// One-line footer: folder and branch, then the statuses. pi's built-in footer takes three rows (cwd, token
+// One-line footer: the session's `/name`, folder and branch, then the statuses. pi's built-in footer takes three rows (cwd, token
 // stats and model, statuses). Pair it with pi-code's status-line extension: it runs Claude Code's
 // `statusLine` command into the `pi-code-status` status, so pi shows the same line as Claude Code.
 
@@ -11,8 +11,9 @@ export default function (pi: ExtensionAPI) {
 		if (!ctx.hasUI) return;
 		ctx.ui.setFooter((_tui, theme, data) => {
 			const dim = (t: string) => theme.fg("dim", t);
+			const bright = (t: string) => theme.fg("text", t);
 			return {
-				render: (width: number) => [truncateToWidth(footerLine(place(ctx.cwd, process.env.HOME, data.getGitBranch()), data.getExtensionStatuses(), dim), width, dim("…"))],
+				render: (width: number) => [truncateToWidth(footerLine(pi.getSessionName(), place(ctx.cwd, process.env.HOME, data.getGitBranch()), data.getExtensionStatuses(), dim, bright), width, dim("…"))],
 				invalidate() {},
 			};
 		});
