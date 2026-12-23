@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, statSync, writeFileSync, existsSync, readdirSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { type Edit, EditStore, plan, writeChange } from "../lib/rewind.ts";
+import { type Edit, EditStore, plan, together, writeChange } from "../lib/rewind.ts";
 import { between, calls, lastRewind, prompts } from "../lib/rewind-branch.ts";
+import { toolPath } from "../lib/tool-path.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "rewind-test-"));
 const B = (s: string | null) => (s === null ? null : Buffer.from(s));
@@ -83,7 +84,7 @@ test("reads the branch: prompts, calls, and where two branches part", () => {
 		msg("5", "user", [{ type: "image" }]),
 	];
 	assert.deepEqual(prompts(branch).map((p) => p.text), ["(picture)", "first thing"]);
-	assert.deepEqual(calls(branch), { edits: ["e1"], direct: ["e1"], shell: 1, agents: 1 });
+	assert.deepEqual(calls(branch), { edits: ["e1", "s1"], direct: ["e1"], shell: 1, agents: 1, seen: 0 });
 	const { left, joined } = between(branch, [...branch.slice(0, 2), msg("9", "user", "x")]);
 	assert.deepEqual([left.map((e) => e.id), joined.map((e) => e.id)], [["3", "4", "5"], ["9"]]);
 });
@@ -93,4 +94,54 @@ test("a rewind can be undone until the next message", () => {
 	assert.equal(lastRewind([msg("1", "user", "a"), r])?.from, "5");
 	assert.equal(lastRewind([r, msg("1", "user", "a")]), undefined);
 	assert.equal(lastRewind([r, { ...r, data: { ...r.data, undone: true } }]), undefined);
+});
+
+const mark = (customType: string, data = {}) => ({ id: customType, type: "custom", customType, data });
+
+test("shell commands count as reported from the mark on; a subagent's edits are found by their entry", () => {
+	const old = msg("1", "assistant", [call("s1", "bash")]);
+	const now = [msg("2", "assistant", [call("s2", "bash"), call("a2", "Agent")]), mark("rewind-agent", { agent: "x", callId: "agent_1" })];
+	assert.deepEqual(calls([old, mark("rewind-shell"), ...now]), { edits: ["s1", "s2", "agent_1"], direct: [], shell: 1, agents: 0, seen: 1 });
+	assert.deepEqual(calls(now, [mark("rewind-shell")]), { edits: ["s2", "agent_1"], direct: [], shell: 0, agents: 0, seen: 1 });
+	assert.equal(lastRewind([mark("rewind", { from: "5" }), mark("rewind-agent")])?.from, "5");
+});
+
+test("a list in one record, missed files change nothing, a deleted script comes back executable", async () => {
+	const s = new EditStore(join(dir, "store2"));
+	const [script, big] = [file(), file("big now")];
+	await s.save("c", "c", [{ ...edit(script, 1, "#!/bin/sh\n", null), exec: true }, { ...edit(big, 1, null, null), missed: true }]);
+	const got = (await s.load(["c"])).get("c")!;
+	assert.equal(got.length, 2);
+	assert.deepEqual((await go(got)).conflicts, []);
+	assert.equal(readFileSync(script, "utf8"), "#!/bin/sh\n");
+	assert.equal(statSync(script).mode & 0o111, 0o111);
+	assert.equal(readFileSync(big, "utf8"), "big now");
+});
+
+test("a file in a folder that is gone is no clash", async () => {
+	assert.deepEqual(await plan([edit(join(dir, "gone", "f"), 1, "a", "b")]), { changes: [], conflicts: [] });
+	assert.deepEqual((await plan([edit(join(dir, "f-gone"), 1, "a", "b")])).conflicts, [join(dir, "f-gone")]);
+});
+
+test("one path for a file, before and after it exists, through a linked folder", () => {
+	mkdirSync(join(dir, "real"));
+	symlinkSync(join(dir, "real"), join(dir, "link"));
+	const before = toolPath("link/new/x", dir, false);
+	mkdirSync(join(dir, "real", "new"));
+	writeFileSync(join(dir, "real", "new", "x"), "");
+	assert.equal(before, toolPath("link/new/x", dir, false));
+	assert.equal(before, realpathSync(join(dir, "real", "new", "x")));
+});
+
+test("a long command and edits made while it ran come back as one", async () => {
+	const f = file("D");
+	const long = { ...edit(f, 9, "A", "D"), from: 1 };
+	const inside = [edit(f, 3, "A", "B"), edit(f, 5, "B", "C")];
+	assert.deepEqual((await go([...inside, long])).conflicts, []);
+	assert.equal(readFileSync(f, "utf8"), "A");
+	await go([], [long, ...inside]);
+	assert.equal(readFileSync(f, "utf8"), "D");
+	// Two commands that overlap: first text to last text. One after them stays its own.
+	const [x, y, z] = [{ ...edit(f, 5, "A", "C"), from: 1 }, { ...edit(f, 8, "B", "D"), from: 3 }, edit(f, 9, "D", "E")];
+	assert.deepEqual(together([z, y, x]).map((e) => [String(e.before), String(e.after)]), [["A", "D"], ["D", "E"]]);
 });

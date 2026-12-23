@@ -1,10 +1,17 @@
 // Reads pi's session tree for /rewind: the prompts to go back to, and the tool calls between two points.
 
 export const ENTRY = "rewind";
+/** A subagent's edits, filed on the main session's branch: { callId, agent }. */
+export const AGENT_ENTRY = "rewind-agent";
+/** From here on, shell commands report the files they change (peers does it, for subagents too). */
+export const SHELL_ENTRY = "rewind-shell";
 export type RewindData = { from: string | null; moved: boolean; files: boolean; callId?: string };
 export type Prompt = { id: string; text: string; at: number };
-/** edits: every call that may have records. direct: the edit and write calls that worked, so each must have one. */
-export type Calls = { edits: string[]; direct: string[]; shell: number; agents: number };
+/**
+ * edits: every call that may have records. direct: the edit and write calls that worked, so each must have one.
+ * shell, agents: how many ran with no report of what they changed. seen: shell commands that did report.
+ */
+export type Calls = { edits: string[]; direct: string[]; shell: number; agents: number; seen: number };
 
 const textOf = (content: any): string =>
 	typeof content === "string" ? content : (content ?? []).filter((b: any) => b.type === "text").map((b: any) => b.text).join(" ");
@@ -17,20 +24,31 @@ export function prompts(branch: any[]): Prompt[] {
 		.reverse();
 }
 
-/** The calls in these entries. A files-only rewind counts as an edit, so a later one starts from what it left. */
-export function calls(entries: any[]): Calls {
-	const out: Calls = { edits: [], direct: [], shell: 0, agents: 0 };
+const isMark = (e: any) => e.type === "custom" && e.customType === SHELL_ENTRY;
+
+/**
+ * The calls in these entries; `earlier` holds the ones before them on the branch.
+ * A files-only rewind counts as an edit, so a later one starts from what it left.
+ */
+export function calls(entries: any[], earlier: any[] = []): Calls {
+	const out: Calls = { edits: [], direct: [], shell: 0, agents: 0, seen: 0 };
+	let reports = earlier.some(isMark);
 	for (const e of entries) {
 		if (e.type === "custom" && e.customType === ENTRY && !e.data?.moved && e.data?.callId) out.edits.push(e.data.callId);
+		if (e.type === "custom" && e.customType === AGENT_ENTRY && e.data?.callId) out.edits.push(e.data.callId);
+		reports ||= isMark(e);
 		if (e.type !== "message") continue;
 		const m = e.message;
 		if (m.role === "toolResult" && !m.isError && (m.toolName === "edit" || m.toolName === "write")) out.direct.push(m.toolCallId);
 		if (m.role !== "assistant") continue;
 		for (const b of m.content) {
 			if (b.type !== "toolCall") continue;
-			if (b.name === "bash") out.shell++;
-			else if (/agent|workflow/i.test(b.name) && !/^(get|steer)_/.test(b.name)) out.agents++;
-			else out.edits.push(b.id);
+			if (/agent|workflow/i.test(b.name)) {
+				if (!reports && !/^(get|steer)_/.test(b.name)) out.agents++;
+				continue;
+			}
+			out.edits.push(b.id);
+			if (b.name === "bash") out[reports ? "seen" : "shell"]++;
 		}
 	}
 	return out;
