@@ -31,6 +31,7 @@
       "./extensions/subagent-stop.ts",
       "./extensions/usage-log.ts",
       "./extensions/btw.ts",
+      "./extensions/rewind.ts",
       "./extensions/footer.ts"
     ]
   },
