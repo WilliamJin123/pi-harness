@@ -1,7 +1,9 @@
-// The /btw panel: a column at the right in a wide terminal, a box over the bottom in a narrow one.
+// The /btw panel: beside the transcript in a wide terminal, between it and the input box in a narrow one.
+// It is never over the input box, so the main session takes text while the panel is open.
 
 import { type ExtensionUIContext, getMarkdownTheme, type Theme } from "@earendil-works/pi-coding-agent";
-import { type Component, type Focusable, HStack, Input, isViewportTUI, Key, Markdown, matchesKey, type OverlayHandle, Text, type TUI, type TuiMouseEvent, truncateToWidth } from "@earendil-works/pi-tui";
+import { type Component, type Focusable, Input, isViewportTUI, Key, Markdown, matchesKey, ScrollView, Text, type TUI, type TuiMouseEvent, truncateToWidth } from "@earendil-works/pi-tui";
+import { splitHandoff } from "./btw.ts";
 
 export type Part = { text: string } | { tool: string; failed?: boolean };
 export interface Turn {
@@ -10,12 +12,17 @@ export interface Turn {
 	error?: string;
 	/** When the answer began; unset once it is done. */
 	since?: number;
-	/** Share of the input that the prompt cache served. */
-	cached?: string;
+	/** A message for the main session. A draft waits for Enter. */
+	handoff?: { text: string; state: "draft" | "sent" | "dropped" };
 }
 export interface Chat {
 	turns: Turn[];
-	ask(question: string): void;
+	/** False when it cannot start; the reason is shown. */
+	ask(question: string): boolean;
+	/** Has a handoff written and sends it. */
+	send(about: string): boolean;
+	/** Sends a draft that waits. */
+	sendDraft(): void;
 	stop(): void;
 	changed: () => void;
 }
@@ -25,143 +32,229 @@ export interface Size {
 	sideWidth: number;
 }
 
-const BOTTOM_HEIGHT = 0.6; // of the terminal, when narrow
-const FRAME_ROWS = 5; // three borders, the input and the keys
+const BELOW_HEIGHT = 0.5; // of the terminal at most, when narrow
+const HEAD_AND_FOOT = 4;
 const LAYOUT = Symbol.for("@earendil-works/pi-tui/layout-node");
 
-class Panel implements Component, Focusable {
-	leave = () => {};
-	private readonly input = new Input({ placeholder: "Ask a follow-up" });
+interface Entry {
+	component: Component;
+	basis?: number;
+	grow?: number;
+	shrink?: number;
+	minSize?: number;
+}
+type Stack = { type: "vstack" | "hstack"; entries: readonly Entry[]; gap: number; align: "stretch" };
+const stack = (type: Stack["type"], entries: Entry[]): Stack => ({ type, entries, gap: 0, align: "stretch" });
+const part = (render: (width: number) => readonly string[]): Component => ({ render, invalidate() {} });
+/** A stack that pi lays out anew on each frame, so a resize moves the panel. */
+const live = (render: (width: number) => readonly string[], node: () => Stack): Component => Object.assign(part(render), { [LAYOUT]: node });
+
+/** What has the keys. pi's TUI type leaves this method out. */
+const focusOf = (tui: TUI) => (tui as unknown as { getFocusedComponent(): Component | null }).getFocusedComponent();
+
+/** Keeps the newest question in view, at the top once its answer is long, until the user scrolls. */
+class Body extends ScrollView {
+	pinned = true;
+	newest = 0;
+	override scrollBy(lines: number) {
+		this.pinned = false;
+		return super.scrollBy(lines);
+	}
+	override updateLayout(content: number, height: number, requestRender: () => void) {
+		super.updateLayout(content, height, requestRender);
+		if (this.pinned) super.scrollTo(this.newest);
+	}
+}
+
+export class Panel implements Component, Focusable {
+	private readonly input = new Input({ prompt: "❯ ", placeholder: "Ask a side question" });
 	private readonly blocks = new Map<Turn | Part, Text | Markdown>();
 	private readonly clock: ReturnType<typeof setInterval>;
-	private top = 0;
-	private page = 1;
-	private pinned = true; // the newest question stays in view, at the top once its answer is long
+	private readonly body = new Body(part((width) => this.lines(width)), { scrollbar: "auto", overscroll: "contain" });
+	/** False in pi's regular mode, where nothing can stand beside the transcript. */
+	canSplit = false;
+	private back: Component | null = null; // where the keys went before
+	private readonly inner = live(
+		(width) => this.render(width),
+		() => stack("vstack", [{ component: part((w) => this.head(w)), shrink: 0 }, { component: this.body, basis: 0, grow: 1 }, { component: part((w) => this.foot(w)), shrink: 0 }]),
+	);
 	private readonly chat: Chat;
 	private readonly tui: TUI;
 	private readonly theme: Theme;
 	private readonly size: Size;
-	private readonly close: () => void;
+	private readonly hide: () => void;
 
-	constructor(chat: Chat, tui: TUI, theme: Theme, size: Size, close: () => void) {
+	constructor(chat: Chat, tui: TUI, theme: Theme, size: Size, hide: () => void) {
 		this.chat = chat;
 		this.tui = tui;
 		this.theme = theme;
 		this.size = size;
-		this.close = close;
+		this.hide = hide;
 		chat.changed = () => tui.requestRender();
 		this.clock = setInterval(() => this.last?.since && tui.requestRender(), 1000);
-		this.input.onSubmit = (text) => {
-			if (!text.trim() || this.last?.since) return;
-			this.input.setValue("");
-			this.pinned = true;
-			chat.ask(text.trim());
-		};
+		this.input.onSubmit = (typed) => this.submit(typed.trim());
+	}
+
+	private submit(text: string) {
+		if (text === "/btw") return this.hide();
+		if (this.last?.since) return;
+		if (!text) return this.draft ? this.chat.sendDraft() : undefined;
+		const send = /^\/send(?:\s+([^]*))?$/.exec(text);
+		if (!(send ? this.chat.send(send[1] ?? "") : this.chat.ask(text))) return;
+		this.input.setValue("");
+		this.body.pinned = true;
 	}
 
 	private get last() {
 		return this.chat.turns.at(-1);
 	}
+	private get draft() {
+		return this.last?.handoff?.state === "draft" ? this.last.handoff : undefined;
+	}
 	get atSide() {
-		return this.tui.terminal.columns >= this.size.sideFrom;
+		return this.canSplit && this.tui.terminal.columns >= this.size.sideFrom;
 	}
 	get width() {
-		const { columns } = this.tui.terminal;
-		return this.atSide ? Math.floor((columns * this.size.sideWidth) / 100) : columns;
+		return Math.floor((this.tui.terminal.columns * this.size.sideWidth) / 100);
 	}
-	get height() {
-		const { rows } = this.tui.terminal;
-		return this.atSide ? rows : Math.floor(rows * BOTTOM_HEIGHT);
+	/** Rows it takes when narrow: what it shows, up to its share. */
+	heightBelow(width: number) {
+		return Math.min(this.lines(width).length + HEAD_AND_FOOT, Math.max(HEAD_AND_FOOT + 1, Math.floor(this.tui.terminal.rows * BELOW_HEIGHT)));
 	}
 	get focused() {
 		return this.input.focused;
 	}
 	set focused(on: boolean) {
 		this.input.focused = on;
+		// pi's page and jump keys scroll the primary view, so they work here while the panel has the keys.
+		(this.body as { primary: boolean }).primary = on;
+	}
+	/** Takes the keys. pi's own dialogs still take them over and give them to the input box after. */
+	enter() {
+		const now = focusOf(this.tui);
+		if (now === this) return;
+		this.back = now;
+		this.tui.setFocus(this);
+		this.tui.requestRender();
+	}
+	leave() {
+		if (focusOf(this.tui) === this) this.tui.setFocus(this.back);
+		this.tui.requestRender();
 	}
 
 	handleInput(key: string) {
-		if (matchesKey(key, Key.escape)) return this.close();
-		if (matchesKey(key, Key.tab)) return this.atSide ? this.leave() : undefined;
-		if (matchesKey(key, Key.up)) this.scroll(-1);
-		else if (matchesKey(key, Key.down)) this.scroll(1);
-		else if (matchesKey(key, Key.pageUp)) this.scroll(-this.page);
-		else if (matchesKey(key, Key.pageDown)) this.scroll(this.page);
+		const page = Math.max(1, this.body.viewportHeight - 1);
+		if (matchesKey(key, Key.escape)) this.escape();
+		else if (matchesKey(key, Key.ctrl("c"))) this.input.getValue() ? this.input.setValue("") : this.escape();
+		else if (matchesKey(key, Key.tab)) this.leave();
+		else if (matchesKey(key, Key.up)) this.body.scrollBy(-1);
+		else if (matchesKey(key, Key.down)) this.body.scrollBy(1);
+		else if (matchesKey(key, Key.pageUp)) this.body.scrollBy(-page);
+		else if (matchesKey(key, Key.pageDown)) this.body.scrollBy(page);
 		else this.input.handleInput(key);
 		this.tui.requestRender();
 	}
-	// A drag stays pi's, so text in the panel can be selected.
-	handleMouse(event: TuiMouseEvent) {
-		if (event.type === "click") return { focus: true };
-		if (event.type !== "wheel") return undefined;
-		this.scroll(event.wheelDelta ?? 0);
-		return { handled: true };
+	private escape() {
+		if (this.last?.since) this.chat.stop();
+		else if (this.draft) this.draft.state = "dropped";
+		else this.hide();
 	}
-	private scroll(lines: number) {
-		this.pinned = false;
-		this.top += lines;
+	// Only a click: a drag stays pi's, so text in the panel can be selected.
+	handleMouse(event: TuiMouseEvent) {
+		if (event.type !== "click") return undefined;
+		if (event.y === 0 && event.x >= event.width - 3) this.hide();
+		else this.enter();
+		return { handled: true };
 	}
 
 	private block<T extends Text | Markdown>(of: Turn | Part, make: () => T): T {
 		if (!this.blocks.has(of)) this.blocks.set(of, make());
 		return this.blocks.get(of) as T;
 	}
-	private lines(turn: Turn, width: number): string[] {
+	private turnLines(turn: Turn, width: number): string[] {
 		const { theme } = this;
 		const question = this.block(turn, () => new Text(turn.question, 1, 0, (s) => theme.bg("userMessageBg", theme.fg("userMessageText", s))));
-		const out = [...question.render(width), ""];
+		const out = [...question.render(width)];
 		let after: "text" | "tool" | undefined;
+		const gap = (next: "text" | "tool") => {
+			if (after !== "tool" || next !== "tool") out.push("");
+			after = next;
+		};
 		for (const part of turn.parts) {
 			if ("tool" in part) {
-				if (after === "text") out.push("");
+				gap("tool");
 				out.push(truncateToWidth(theme.fg(part.failed ? "error" : "dim", part.tool.replace(/\s+/g, " ")), width, "…"));
-				after = "tool";
-			} else if (part.text.trim()) {
-				if (after) out.push("");
+				continue;
+			}
+			const { text, handoff } = splitHandoff(part.text);
+			if (text) {
+				gap("text");
 				const block = this.block(part, () => new Markdown("", 0, 0, getMarkdownTheme()));
-				block.setText(part.text);
+				block.setText(text);
 				out.push(...block.render(width));
-				after = "text";
+			}
+			if (handoff) {
+				gap("text");
+				const state = { draft: "enter sends it, esc drops it", sent: "sent", dropped: "not sent" }[turn.handoff?.state ?? "dropped"];
+				const label = turn.since ? "To the main session" : `To the main session · ${state}`;
+				out.push(...new Text(`${theme.fg("customMessageLabel", label)}\n${theme.fg("customMessageText", handoff)}`, 1, 0, (s) => theme.bg("customMessageBg", s)).render(width));
 			}
 		}
-		if (turn.error) out.push(...(after ? [""] : []), ...new Text(theme.fg("error", turn.error), 0, 0).render(width));
-		return [...out, ""];
+		const note = turn.error ? theme.fg("error", turn.error) : turn.since ? theme.fg("dim", `Answering… ${Math.round((Date.now() - turn.since) / 1000)}s`) : "";
+		if (note) out.push("", ...new Text(note, 0, 0).render(width));
+		return out;
+	}
+	/** The chat. One column stays free at each side; at the right of a split the divider gives the left one. */
+	private lines(width: number): string[] {
+		const pad = this.atSide ? "" : " ";
+		const inner = Math.max(1, width - pad.length - 1);
+		const out: string[] = [];
+		for (const turn of this.chat.turns) {
+			this.body.newest = out.length;
+			out.push(...this.turnLines(turn, inner), "");
+		}
+		if (!out.length) out.push(...new Text(this.theme.fg("muted", "Ask about this conversation while the work goes on. It can look things up, but change nothing."), 0, 0).render(inner), "");
+		return out.map((line) => pad + line);
+	}
+	private rule(width: number) {
+		return this.theme.fg(this.focused ? "border" : "borderMuted", "─".repeat(Math.max(0, width)));
+	}
+	private head(width: number): string[] {
+		const { theme } = this;
+		const title = theme.fg(this.focused ? "accent" : "muted", "btw");
+		const x = theme.fg("muted", "×");
+		return [this.atSide ? `${title}${" ".repeat(Math.max(1, width - 5))}${x} ` : `${this.rule(1)} ${title} ${this.rule(width - 9)} ${x} `];
+	}
+	private foot(width: number): string[] {
+		const pad = this.atSide ? "" : " ";
+		const keys = !this.focused
+			? "tab to type here · /btw to hide"
+			: this.last?.since
+				? "esc to stop · tab to the main input"
+				: this.draft
+					? "enter to send · esc to drop"
+					: `esc to hide · tab to main${this.last ? " · /send hands off" : ""}`;
+		return [
+			this.rule(width),
+			pad + (this.input.render(Math.max(4, width - pad.length - 1))[0] ?? ""),
+			pad + truncateToWidth(this.theme.fg("dim", keys), Math.max(1, width - pad.length - 1), "…"),
+		];
 	}
 
+	[LAYOUT](): Stack {
+		if (!this.atSide) return (this.inner as unknown as Record<symbol, () => Stack>)[LAYOUT]();
+		const divider = part(() => Array(this.tui.terminal.rows).fill(`${this.theme.fg(this.focused ? "border" : "borderMuted", "│")} `));
+		return stack("hstack", [{ component: divider, basis: 2, shrink: 0 }, { component: this.inner, basis: 0, grow: 1 }]);
+	}
 	render(width: number): string[] {
-		const { theme } = this;
-		const inner = width - 4;
-		const border = (s: string) => theme.fg(this.focused ? "border" : "borderMuted", s);
-		const row = (s: string) => border("│ ") + truncateToWidth(s, inner, "…", true) + border(" │");
-		const body: string[] = [];
-		let newest = 0;
-		for (const turn of this.chat.turns) {
-			newest = body.length;
-			body.push(...this.lines(turn, inner));
-		}
-		this.page = Math.max(1, this.height - FRAME_ROWS);
-		const end = Math.max(0, body.length - this.page);
-		this.top = Math.max(0, Math.min(this.pinned ? newest : this.top, end));
-		const shown = body.slice(this.top, this.top + this.page);
-		if (this.atSide) while (shown.length < this.page) shown.push("");
-		const below = end - this.top;
-		const since = this.last?.since;
-		const keys = [
-			...(since ? [`Answering… ${Math.round((Date.now() - since) / 1000)}s`] : []),
-			"esc close",
-			...(this.atSide ? [this.focused ? "tab to the chat" : "/btw to come back"] : []),
-			...(end ? [below ? `↑↓ ${below} more` : "↑↓ scroll"] : []),
-			...(this.last?.cached && !since ? [`${this.last.cached} from cache`] : []),
-		].join(" · ");
-		const title = "─ btw ";
-		return [
-			border(`╭${title}${"─".repeat(Math.max(0, width - 2 - title.length))}╮`),
-			...shown.map(row),
-			border(`├${"─".repeat(width - 2)}┤`),
-			row(this.input.render(inner)[0] ?? ""),
-			row(theme.fg("dim", keys)),
-			border(`╰${"─".repeat(width - 2)}╯`),
-		];
+		return [...this.head(width), ...this.lines(width), ...this.foot(width)];
+	}
+	/** For pi's inline mode, which lays out no stacks: the same, cut to its share. */
+	renderInline(width: number): string[] {
+		const lines = this.lines(width);
+		const room = this.heightBelow(width) - HEAD_AND_FOOT;
+		this.body.updateLayout(lines.length, room, () => {});
+		return [...this.head(width), ...lines.slice(this.body.scrollTop, this.body.scrollTop + room), ...this.foot(width)];
 	}
 
 	invalidate() {
@@ -169,25 +262,43 @@ class Panel implements Component, Focusable {
 	}
 	dispose() {
 		clearInterval(this.clock);
-		this.chat.stop();
+		this.leave();
 		this.chat.changed = () => {};
 	}
 }
 
-/** In fullscreen pi, puts the chat in a left column while the panel is at the side. Returns the undo. */
-function makeRoom(tui: TUI, panel: Panel): () => void {
-	const roots = () => (tui as unknown as { getMountedRoots?(): Component[] }).getMountedRoots?.() ?? [];
-	const [root] = roots();
-	if (!isViewportTUI(tui) || !root || !(LAYOUT in root)) return () => {};
-	// One blank line as wide as the panel sets the column's width. pi divides `grow` shares unevenly.
-	const column: Component = { render: () => [" ".repeat(panel.width)], invalidate() {} };
-	const split = new HStack([
-		{ component: root, basis: 0, grow: 1 },
-		{ component: column, shrink: 0, visible: () => panel.atSide },
-	]);
-	tui.setLayoutRoot(split);
-	return () => {
-		if (roots()[0] === split) tui.setLayoutRoot(root);
+const roots = (tui: TUI) => (tui as unknown as { getMountedRoots?(): Component[] }).getMountedRoots?.() ?? [];
+
+/** Puts the panel into fullscreen pi's own layout: the transcript, and the input dock under it. */
+export function mount(tui: TUI, panel: Panel): { mounted(): boolean; undo(): void } {
+	const none = { mounted: () => false, undo() {} };
+	const [root] = roots(tui);
+	if (!isViewportTUI(tui) || !root) return none;
+	const node = (root as unknown as Partial<Record<symbol, () => Stack>>)[LAYOUT]?.();
+	if (node?.type !== "vstack" || node.entries.length !== 2) return none;
+	const [transcript, dock] = node.entries;
+	const split: Component = live(
+		(width) => transcript.component.render(width),
+		() => stack("hstack", [{ component: transcript.component, basis: 0, grow: 1 }, { component: panel, basis: panel.width, shrink: 0 }]),
+	);
+	const mine = live(
+		(width) => root.render(width),
+		() =>
+			stack("vstack", panel.atSide
+				? [{ ...transcript, component: split }, dock]
+				: [transcript, { component: panel, basis: panel.heightBelow(tui.terminal.columns), shrink: 1, minSize: HEAD_AND_FOOT + 1 }, dock]),
+	);
+	mine.invalidate = () => {
+		root.invalidate();
+		panel.invalidate();
+	};
+	panel.canSplit = true;
+	tui.setLayoutRoot(mine);
+	return {
+		mounted: () => roots(tui)[0] === mine,
+		undo: () => {
+			if (roots(tui)[0] === mine) tui.setLayoutRoot(root);
+		},
 	};
 }
 
@@ -196,37 +307,34 @@ export interface OpenPanel {
 	close(): void;
 }
 
+const KEY = "btw";
+
 export function openPanel(ui: ExtensionUIContext, chat: Chat, size: Size, closed: () => void): OpenPanel {
-	let handle: OverlayHandle | undefined;
-	let close = () => {};
-	let panel: Panel;
-	// Getters: pi reads the place on every frame, so a resize moves the panel.
-	const place = {
-		get anchor() {
-			return panel.atSide ? ("top-right" as const) : ("bottom-center" as const);
-		},
-		get width() {
-			return panel.width;
-		},
-		get maxHeight() {
-			return panel.height;
-		},
-	};
-	ui.custom<void>(
-		(tui, theme, _keys, done) => {
-			close = () => done();
-			panel = new Panel(chat, tui, theme, size, close);
-			panel.leave = () => handle?.unfocus();
-			const giveBack = makeRoom(tui, panel);
-			const dispose = panel.dispose.bind(panel);
-			panel.dispose = () => {
-				dispose();
-				giveBack();
+	let panel: Panel | undefined;
+	const close = () => ui.setWidget(KEY, undefined);
+	let unlisten = () => {};
+	// A widget, so pi removes it on /reload and in a new session. It draws only where the layout cannot.
+	ui.setWidget(KEY, (tui, theme) => {
+		const mine = new Panel(chat, tui, theme, size, close);
+		panel = mine;
+		const place = mount(tui, mine);
+		// Tab in the empty input box comes here. With text in it, or in a dialog, Tab keeps its own job.
+		unlisten = ui.onTerminalInput((data) => {
+			const at = focusOf(tui);
+			if (!matchesKey(data, Key.tab) || !at || !("getText" in at) || ui.getEditorText()) return undefined;
+			mine.enter();
+			return { consume: true };
+		});
+		return {
+			render: (width) => (place.mounted() ? [] : mine.renderInline(width)),
+			invalidate: () => mine.invalidate(),
+			dispose() {
+				unlisten();
+				mine.dispose();
+				place.undo();
 				closed();
-			};
-			return panel;
-		},
-		{ overlay: true, overlayOptions: () => place, onHandle: (h) => (handle = h) },
-	).catch((e) => ui.notify(`/btw: ${(e as Error)?.message ?? e}`, "error"));
-	return { focus: () => handle?.focus(), close: () => close() };
+			},
+		};
+	});
+	return { focus: () => panel?.enter(), close };
 }

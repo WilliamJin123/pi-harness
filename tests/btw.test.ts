@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { hasConversation, settled, shareTranscript, sideQuestion } from "../lib/btw.ts";
+import { handoffMessage, hasConversation, sendRequest, settled, shareTranscript, sideQuestion, splitHandoff } from "../lib/btw.ts";
 
 const user = { role: "user", content: "go" };
 const calls = (...ids: string[]) => ({ role: "assistant", content: ids.map((id) => ({ type: "toolCall", id })) });
@@ -41,4 +41,14 @@ test("a side session starts from a copy of the main transcript link and leaves n
 	assert.deepEqual([...sessions.states.keys(), ...sessions.loaded], ["main", "main"]);
 	delete (globalThis as any)[KEY];
 	shareTranscript("main", "side")(); // no bridge: nothing to do
+});
+
+test("a handoff is cut out of an answer, also while it is still being written", () => {
+	assert.deepEqual(splitHandoff(" Yes. "), { text: "Yes." });
+	assert.deepEqual(splitHandoff("Here.\n<handoff>\nUse port 80.\n</handoff>\nDone."), { text: "Here.\n\nDone.", handoff: "Use port 80." });
+	assert.deepEqual(splitHandoff("<handoff>Use po"), { text: "", handoff: "Use po" });
+	assert.deepEqual(splitHandoff("<handoff></handoff>"), { text: "", handoff: undefined });
+	assert.match(sideQuestion("q", [], ["read"]), /Only when the user asks[^]*<handoff>/);
+	assert.match(sendRequest("the port"), /^the port\n[^]*<handoff>/);
+	assert.match(handoffMessage("Use port 80."), /side chat[^]*Use port 80\.$/);
 });
