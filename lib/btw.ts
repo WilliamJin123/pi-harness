@@ -14,6 +14,9 @@ interface Call {
 	arguments?: unknown;
 }
 
+/** Whether there is something to ask about. A fold can keep no user message, only its summary. */
+export const hasConversation = (messages: Msg[]) => messages.some((m) => ["user", "compactionSummary", "branchSummary"].includes(m.role));
+
 /** The messages up to the last point with no tool call still open, and the open calls. */
 export function settled<T extends Msg>(messages: T[]): { messages: T[]; running: Call[] } {
 	const at = messages.findLastIndex((m) => m.role === "assistant");

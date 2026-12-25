@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { settled, shareTranscript, sideQuestion } from "../lib/btw.ts";
+import { hasConversation, settled, shareTranscript, sideQuestion } from "../lib/btw.ts";
 
 const user = { role: "user", content: "go" };
 const calls = (...ids: string[]) => ({ role: "assistant", content: ids.map((id) => ({ type: "toolCall", id })) });
@@ -14,6 +14,18 @@ test("a turn with a tool call still open is left out, and the question names the
 	assert.match(sideQuestion("why?", [{ type: "toolCall", name: "bash", arguments: { command: "sleep 9" } }], ["read"]), /^why\?[^]*bash \{"command":"sleep 9"\}/);
 	assert.equal(settled([...done, calls("b", "c"), result("b"), result("c")]).messages.length, 6);
 	assert.deepEqual(settled([user]), { messages: [user], running: [] });
+});
+
+test("a fold that keeps no user message still leaves a conversation; an empty session has none", () => {
+	const reply = { role: "assistant", content: [] };
+	assert.ok(hasConversation([{ role: "system" }, { role: "compactionSummary" }]));
+	assert.ok(hasConversation([{ role: "branchSummary" }, reply]));
+	assert.ok(hasConversation([user]));
+	assert.ok(!hasConversation([{ role: "system" }, { role: "custom", content: "a notice" }]));
+	assert.ok(!hasConversation([]));
+	// The summary reaches the model as a user message, so the side chat starts from it.
+	const summary = { role: "user", content: "summary" };
+	assert.deepEqual(settled([summary]).messages, [summary]);
 });
 
 test("a side session starts from a copy of the main transcript link and leaves no trace", () => {

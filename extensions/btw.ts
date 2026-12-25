@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runToolCall } from "@earendil-works/pi-agent-core";
 import { convertToLlm, createBashTool, createFindTool, createGrepTool, createLsTool, createReadTool, type ExtensionAPI, type ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
-import { settled, shareTranscript, sideQuestion } from "../lib/btw.ts";
+import { hasConversation, settled, shareTranscript, sideQuestion } from "../lib/btw.ts";
 import { type Chat, type OpenPanel, openPanel, type Part, type Size, type Turn } from "../lib/btw-panel.ts";
 import { blockedByHook } from "../lib/claude-hooks.ts";
 import { canReadOnly, readOnly } from "../lib/read-only-shell.ts";
@@ -150,7 +150,8 @@ export default function (pi: ExtensionAPI) {
 			const question = args.trim();
 			if (ctx.mode !== "tui") return ctx.ui.notify("/btw needs the terminal UI.", "warning");
 			if (question) {
-				if (!ctx.model || !ctx.sessionManager.buildSessionProjection().messages.some((m) => m.role === "user")) return ctx.ui.notify("/btw: nothing to ask about yet.", "info");
+				if (!ctx.model) return ctx.ui.notify("/btw: pick a model first, with /model.", "info");
+				if (!hasConversation(ctx.sessionManager.buildSessionProjection().messages)) return ctx.ui.notify("Send a first message, then use /btw.", "info");
 				end();
 				chat = new SideChat(pi, ctx);
 				chat.ask(question);
