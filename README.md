@@ -16,7 +16,6 @@ Claude Code parts that [pi](https://pi.dev) lacks, for people moving their Claud
 | `usage` | `/usage`: every account's plan limits with their reset times, then which pi sessions (each with its subagents) and models used the most this week and today. The accounts come from [Paseo](https://paseo.sh) when it runs; without it you get the last Claude limits from the usage log. The split per session needs `piHarness.usageLog`, and its shares are by list price. Esc closes, `r` reads again. |
 | `footer` | A one-line footer in place of pi's three rows: the session's `/name`, the folder and branch, then every extension status, joined by ` · `. Load pi-code's `extensions/status-line.ts` with it: that runs your Claude Code `statusLine` command, so pi shows the same line as Claude Code (`Opus 5.5 · high · ctx 95k/273k (35%) · 7d 26%`). |
 | `env` | Sets the variables in `piHarness.env` (pi settings) for the session and its tools. You name each key, so Claude's `CLAUDE_CODE_*` switches never reach the Claude Code child that a bridge provider starts. |
-| `client-identity` | Sets `x-client-app: cli` and `x-app: cli` on Anthropic API requests so pi traffic is classified as interactive CLI. Three vectors: `before_provider_headers` for direct provider calls, `CLAUDE_CODE_ENTRYPOINT_ON_REQUESTS` for the subprocess entrypoint, and `ANTHROPIC_CUSTOM_HEADERS` for the `x-client-app` header through the bridge. Without it, the bridge subprocess identifies as `sdk-cli`. |
 
 ## Install
 
