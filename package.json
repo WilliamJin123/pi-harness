@@ -30,6 +30,7 @@
       "./extensions/skill-commands.ts",
       "./extensions/subagent-stop.ts",
       "./extensions/usage-log.ts",
+      "./extensions/usage.ts",
       "./extensions/btw.ts",
       "./extensions/rewind.ts",
       "./extensions/paseo.ts",

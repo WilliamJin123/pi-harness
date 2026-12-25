@@ -46,6 +46,12 @@ const parse = (text: string): any => {
 	}
 };
 
+/** Every account's plan usage, as Paseo reads it. Undefined when Paseo gives none. */
+export async function paseoUsage(): Promise<Json[] | undefined> {
+	const all = parse((await run(["usage", "--refresh"])).out);
+	return Array.isArray(all) && all.length ? all : undefined;
+}
+
 async function agentOf(sessionId: string): Promise<string | undefined> {
 	const list = parse((await run(["ls", "--label", `${LABEL}=${sessionId}`])).out);
 	return Array.isArray(list) ? list[0]?.id : undefined;
