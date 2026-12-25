@@ -34,7 +34,8 @@
       "./extensions/btw.ts",
       "./extensions/rewind.ts",
       "./extensions/paseo.ts",
-      "./extensions/footer.ts"
+      "./extensions/footer.ts",
+      "./extensions/client-identity.ts"
     ]
   },
   "peerDependencies": {
