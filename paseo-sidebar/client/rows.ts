@@ -21,3 +21,6 @@ export function ago(iso: string, now: number): string {
 	if (min < 60) return `${min}m`;
 	return min < 1440 ? `${Math.floor(min / 60)}h` : `${Math.floor(min / 1440)}d`;
 }
+
+/** False when Paseo found no icon in the folder ("automatic:none:v1") and would draw its first letter. */
+export const hasOwnIcon = (revision: string | null) => revision !== null && !/^\w+:none(:|$)/.test(revision);

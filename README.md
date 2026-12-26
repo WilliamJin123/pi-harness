@@ -39,7 +39,7 @@ For hooks and the status line, load only those two pi-code extensions. Turn off 
 
 ## Sidebar for Paseo
 
-`paseo-sidebar/` is a Paseo plugin. Paseo's own sidebar lists workspaces; this one lists every session under the folder it started in, with its state and last activity. Click a row to open the session. Hover a row for "Open in split". `+` on a folder starts a session there with the model and thinking level of the folder's newest one.
+`paseo-sidebar/` is a Paseo plugin. Paseo's own sidebar lists workspaces; this one lists every session under the folder it started in, with its state and last activity. Click a row to open the session. Hover a row for "Open in split". A folder with an icon of its own (a favicon, or one set in Paseo) shows it; the others get a plain folder. `+` on a folder starts a session there with the model and thinking level of the folder's newest one.
 
 ```sh
 paseo plugin install /path/to/pi-harness/paseo-sidebar

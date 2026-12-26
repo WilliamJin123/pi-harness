@@ -4,7 +4,7 @@ import { Icon, ProjectIcon, ScrollView, useToast } from "@getpaseo/plugin/client
 import { type ReactNode, useEffect, useState } from "react";
 import { ActivityIndicator, Pressable, Text, View } from "react-native";
 import { useOneTab } from "./one-tab";
-import { ago, stateOf } from "./rows";
+import { ago, hasOwnIcon, stateOf } from "./rows";
 
 type Shared = PluginSidebarViewProps & { now: number };
 
@@ -76,7 +76,11 @@ function Folder({ project, ...shared }: Shared & { project: ProjectRef }) {
 					onPress={toggle}
 					style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: ROW.gap, height: layout.compact ? ROW.touchHeight : ROW.height, paddingHorizontal: 8 }}
 				>
-					<ProjectIcon project={project} size={ROW.icon} />
+					{hasOwnIcon(me.iconRevision) ? (
+						<ProjectIcon project={project} size={ROW.icon} />
+					) : (
+						<Icon name={open ? "FolderOpen" : "Folder"} size={ROW.icon} color={theme.colors.foregroundMuted} />
+					)}
 					<Text numberOfLines={1} style={{ flexShrink: 1, color: theme.colors.foreground, fontSize: size, fontWeight: "500" }}>
 						{me.displayName}
 					</Text>
