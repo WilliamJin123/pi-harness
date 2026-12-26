@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { type ChildProcess, spawn } from "node:child_process";
-import { chmodSync, existsSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { askSummary, askThrough } from "../lib/paseo-ask.ts";
 import { asCard, cardArgs } from "../lib/paseo-card.mjs";
 import { PaseoLink, slim } from "../lib/paseo-link.ts";
-import { setCommand } from "../lib/paseo-list.ts";
+import { alone, setCommand } from "../lib/paseo-list.ts";
 
 const Q = [
 	{ question: "Which color?", options: [{ label: "Red", reason: "warm" }, { label: "Blue" }] },
@@ -51,6 +51,24 @@ test("a delta goes out without the message it repeats", () => {
 		message: { role: "assistant", responseId: "r" },
 		assistantMessageEvent: { type: "text_delta", delta: "x" },
 	});
+});
+
+test("imports run one after the other, and a lock left by a crash does not block", async () => {
+	const lock = join(mkdtempSync(join(tmpdir(), "lock-")), "l");
+	mkdirSync(lock);
+	utimesSync(lock, 1, 1);
+	let inside = 0;
+	let most = 0;
+	const work = async () => {
+		most = Math.max(most, ++inside);
+		await new Promise((r) => setTimeout(r, 30));
+		inside--;
+	};
+	await Promise.all([alone(work, lock), alone(work, lock), alone(work, lock)]);
+	assert.equal(most, 1);
+	assert.equal(existsSync(lock), false);
+	await assert.rejects(alone(() => Promise.reject(new Error("x")), lock));
+	assert.equal(existsSync(lock), false);
 });
 
 test("setup keeps the rest of Paseo's config", () => {

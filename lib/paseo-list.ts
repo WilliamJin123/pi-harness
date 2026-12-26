@@ -1,18 +1,13 @@
 // Puts terminal sessions in Paseo's list, through Paseo's own command line.
 
 import { execFile } from "node:child_process";
-import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 
 type Json = Record<string, any>;
 const LABEL = "pi-session";
-const APP = "/Applications/Paseo.app/Contents";
-const APP_CLI = `${APP}/Resources/bin/paseo`;
-const APP_NODE = `${APP}/Frameworks/Paseo Helper (Plugin).app/Contents/MacOS/Paseo Helper (Plugin)`;
-const APP_CLIENT = `${APP}/Resources/app.asar/node_modules/@getpaseo/client/dist/node/lean.js`;
-const IMPORT = fileURLToPath(new URL("../bin/paseo-import.mjs", import.meta.url));
+const APP_CLI = "/Applications/Paseo.app/Contents/Resources/bin/paseo";
 
 export const paseoHome = () => process.env.PASEO_HOME ?? join(homedir(), ".paseo");
 export const pidFile = () => join(paseoHome(), "paseo.pid");
@@ -52,37 +47,59 @@ export async function paseoUsage(): Promise<Json[] | undefined> {
 	return Array.isArray(all) && all.length ? all : undefined;
 }
 
+const list = async (args: string[]): Promise<Json[]> => {
+	const all = parse((await run(args)).out);
+	return Array.isArray(all) ? all : [];
+};
+
 async function agentOf(sessionId: string): Promise<string | undefined> {
-	const list = parse((await run(["ls", "--label", `${LABEL}=${sessionId}`])).out);
-	return Array.isArray(list) ? list[0]?.id : undefined;
+	return (await list(["ls", "--label", `${LABEL}=${sessionId}`]))[0]?.id;
 }
 
-/** Imports the session into a workspace of its own, or, where the app has no such call, beside the others. */
-async function importOwn(id: string, cwd: string): Promise<Result> {
-	const socket = parse(existsSync(pidFile()) ? readFileSync(pidFile(), "utf8") : "")?.ownerEndpoint;
-	if (socket && existsSync(APP_NODE)) {
-		const own = await new Promise<Result>((resolve) =>
-			execFile(APP_NODE, [IMPORT, APP_CLIENT, socket, id, cwd, LABEL], { timeout: 60_000, env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" } }, (e, out, err) =>
-				resolve({ ok: !e, out, err: err || (e?.message ?? "") }),
-			),
-		);
-		if (own.ok || /already imported/i.test(own.err)) return own;
-	}
-	return run(["import", id, "--provider", "pi", "--cwd", cwd, "--label", `${LABEL}=${id}`]);
-}
-
-/** Names the agent, and its row in the sidebar when no other agent shares that row. */
+/** Names the agent. Its workspace keeps the folder's name. */
 export async function rename(agent: string, name: string): Promise<void> {
 	await run(["agent", "update", agent, "--name", name]);
-	const all = parse((await run(["ls", "-a"])).out);
-	const row = Array.isArray(all) ? all.find((a) => a.id === agent)?.workspaceId : undefined;
-	if (row && all.filter((a: Json) => a.workspaceId === row).length === 1) await run(["workspace", "rename", row, name]);
+}
+
+/** Paseo names a new workspace after its first session. This one holds every session of the folder, so drop that name. */
+async function nameByFolder(agent: string): Promise<void> {
+	const [agents, rows] = await Promise.all([list(["ls", "-a"]), list(["workspace", "ls"])]);
+	const me = agents.find((a) => a.id === agent);
+	const row = rows.find((r) => r.workspaceId === me?.workspaceId);
+	if (row && row.name === me?.name) await run(["workspace", "rename", row.workspaceId, "--reset"]);
+}
+
+/** One terminal at a time: two that import at once would each make a workspace for the same folder. */
+export async function alone<T>(work: () => Promise<T>, lock = join(paseoHome(), "pi-import.lock")): Promise<T> {
+	const until = Date.now() + 60_000;
+	for (;;) {
+		try {
+			mkdirSync(lock);
+			break;
+		} catch (e) {
+			if ((e as Json).code !== "EEXIST" || Date.now() > until) return work(); // a workspace too many is better than a session not listed
+			const age = Date.now() - (statSync(lock, { throwIfNoEntry: false })?.mtimeMs ?? Date.now());
+			if (age > 60_000) rmSync(lock, { recursive: true, force: true }); // left by a crash
+			await new Promise((r) => setTimeout(r, 100 + Math.random() * 200));
+		}
+	}
+	try {
+		return await work();
+	} finally {
+		rmSync(lock, { recursive: true, force: true });
+	}
 }
 
 /** Lists the session, or links the entry it has. `linked` tells whether Paseo joined meanwhile. */
 export async function listSession(id: string, cwd: string, linked: () => boolean): Promise<{ agent?: string; error?: string }> {
-	const made = await importOwn(id, cwd);
-	if (made.ok) return { agent: parse(made.out)?.agentId ?? (await agentOf(id)) };
+	// Paseo puts it in the workspace of `cwd`, beside the folder's other sessions, and makes that workspace if there is none.
+	const [made, own] = await alone(async () => {
+		const made = await run(["import", id, "--provider", "pi", "--cwd", cwd, "--label", `${LABEL}=${id}`]);
+		const own = made.ok ? (parse(made.out)?.agentId ?? (await agentOf(id))) : undefined;
+		if (own) await nameByFolder(own);
+		return [made, own as string | undefined] as const;
+	});
+	if (made.ok) return { agent: own };
 	if (!/already imported/i.test(made.err + made.out)) return { error: (made.err || made.out).trim().slice(0, 300) };
 	const agent = await agentOf(id);
 	// Paseo knows the session but does not run it: a reload joins it to this terminal and reads what it missed.
