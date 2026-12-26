@@ -1,0 +1,5 @@
+{
+  "id": "session-sidebar",
+  "name": "Session sidebar",
+  "requirements": { "paseo": ">=0.22.4" }
+}

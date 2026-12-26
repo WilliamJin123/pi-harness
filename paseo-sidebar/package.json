@@ -1,0 +1,13 @@
+{
+  "name": "paseo-session-sidebar",
+  "private": true,
+  "version": "0.1.0",
+  "scripts": { "typecheck": "tsc --noEmit" },
+  "devDependencies": {
+    "@getpaseo/plugin": "0.22.4",
+    "@types/react": "~19.2.0",
+    "react": "19.1.0",
+    "react-native": "0.81.5",
+    "typescript": "^5.9.3"
+  }
+}
