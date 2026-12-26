@@ -3,25 +3,25 @@
 // A window changed in models.json takes effect at the next turn, without /reload.
 
 import { readFileSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { type ExtensionAPI, type ExtensionContext, getAgentDir } from "@earendil-works/pi-coding-agent";
-import { inherit } from "../lib/new-model-limits.ts";
+import { inherit, parseModels, savable } from "../lib/new-model-limits.ts";
 
 const PROVIDER = "claude-bridge";
 
-function read(path: string): { text: string; value: Record<string, any> } {
+function read(path: string): { text: string; value: Record<string, any>; plain: boolean } {
 	try {
 		const text = readFileSync(path, "utf8");
-		return { text, value: JSON.parse(text) };
+		return { text, ...parseModels(text) };
 	} catch (e) {
-		if ((e as NodeJS.ErrnoException).code === "ENOENT") return { text: "", value: {} };
+		if ((e as NodeJS.ErrnoException).code === "ENOENT") return { text: "", value: {}, plain: true };
 		throw e;
 	}
 }
 
-function save(path: string, was: string, value: unknown): void {
+function save(path: string, { text: was, plain }: { text: string; plain: boolean }, value: Record<string, any>): void {
 	const text = `${JSON.stringify(value, null, 2)}\n`;
-	if (was && JSON.stringify(JSON.parse(was)) === JSON.stringify(value)) return;
+	if (was && !savable(plain, parseModels(was).value, value, basename(path))) return;
 	const real = was ? realpathSync(path) : path;
 	writeFileSync(`${real}.${process.pid}.tmp`, text, { mode: 0o600 });
 	renameSync(`${real}.${process.pid}.tmp`, real);
@@ -46,18 +46,19 @@ export default function (pi: ExtensionAPI) {
 		if (stamp() !== seen) await refresh(ctx);
 	});
 	pi.on("session_start", async (_event, ctx) => {
+		let ids: string[] = [];
 		try {
 			const files = { models: modelsPath(), settings: join(getAgentDir(), "settings.json") };
 			const models = read(files.models);
 			const settings = read(files.settings);
-			const ids = inherit(PROVIDER, ctx.modelRegistry.getAll(), models.value, settings.value, (id) => ctx.modelRegistry.find("anthropic", id)?.contextWindow);
+			ids = inherit(PROVIDER, ctx.modelRegistry.getAll(), models.value, settings.value, (id) => ctx.modelRegistry.find("anthropic", id)?.contextWindow);
 			if (!ids.length) return;
-			save(files.models, models.text, models.value);
-			save(files.settings, settings.text, settings.value);
+			save(files.models, models, models.value);
+			save(files.settings, settings, settings.value);
 			await refresh(ctx);
 			if (ctx.hasUI) ctx.ui.notify(`New model limits set for ${ids.join(", ")}.`, "info");
 		} catch (e) {
-			if (ctx.hasUI) ctx.ui.notify(`New model limits not set: ${(e as Error).message}`, "warning");
+			if (ctx.hasUI) ctx.ui.notify(`New model limits not set${ids.length ? ` for ${ids.join(", ")}` : ""}: ${(e as Error).message}`, "warning");
 		}
 	});
 }

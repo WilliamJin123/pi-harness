@@ -8,22 +8,51 @@ export interface RunResult {
 	stderr: string;
 }
 
+const DRAIN_MS = 200; // quiet time after the shell exits before a background job's output is left behind
+
 export function runBash(cmd: string, opts: { cwd: string; stdin?: string; timeoutMs?: number }): Promise<RunResult> {
 	return new Promise((resolve) => {
-		const child = spawn("bash", ["-c", cmd], { cwd: opts.cwd, env: process.env });
+		// Its own process group, so a timeout reaches what the shell started.
+		const child = spawn("bash", ["-c", cmd], { cwd: opts.cwd, env: process.env, detached: true });
 		let stdout = "";
 		let stderr = "";
-		const timer = setTimeout(() => child.kill("SIGTERM"), opts.timeoutMs ?? 30_000);
-		child.stdout.on("data", (d) => (stdout += d));
-		child.stderr.on("data", (d) => (stderr += d));
-		child.on("error", (err) => {
+		let exited = false;
+		let timedOut = false;
+		let drain: NodeJS.Timeout | undefined;
+		const leave = () => {
+			child.stdout.destroy();
+			child.stderr.destroy();
+		};
+		const kill = (signal: NodeJS.Signals) => {
+			try {
+				process.kill(-child.pid!, signal);
+			} catch {
+				child.kill(signal);
+			}
+		};
+		const timer = setTimeout(() => {
+			if (exited) return leave(); // only a background job is left: it goes on
+			timedOut = true;
+			kill("SIGTERM");
+			setTimeout(() => kill("SIGKILL"), 1000); // for what ignores SIGTERM
+		}, opts.timeoutMs ?? 30_000);
+		const done = (code: number | null, err = stderr) => {
 			clearTimeout(timer);
-			resolve({ code: 127, stdout, stderr: String(err) });
+			clearTimeout(drain);
+			resolve({ code: timedOut ? null : code, stdout, stderr: err });
+		};
+		const read = (add: (d: string) => void) => (d: string) => {
+			add(d);
+			drain?.refresh();
+		};
+		child.stdout.setEncoding("utf8").on("data", read((d) => (stdout += d)));
+		child.stderr.setEncoding("utf8").on("data", read((d) => (stderr += d)));
+		child.on("exit", () => {
+			exited = true;
+			drain = setTimeout(leave, DRAIN_MS);
 		});
-		child.on("close", (code) => {
-			clearTimeout(timer);
-			resolve({ code, stdout, stderr });
-		});
+		child.on("error", (err) => done(127, String(err)));
+		child.on("close", (code) => done(code));
 		child.stdin.on("error", () => {});
 		child.stdin.end(opts.stdin ?? "");
 	});

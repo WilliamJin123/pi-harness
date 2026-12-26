@@ -23,6 +23,22 @@ export function successors(models: Sized[]): { next: Sized; prev: Sized }[] {
 	});
 }
 
+/** models.json as pi reads it: comments and trailing commas are fine. `plain`: there were none. */
+export function parseModels(text: string): { value: Obj; plain: boolean } {
+	const body = text.replace(/^\uFEFF/, "");
+	const bare = body
+		.replace(/"(?:\\.|[^"\\])*"|\/\/[^\n]*|\/\*[^]*?\*\//g, (m) => (m[0] === '"' ? m : ""))
+		.replace(/"(?:\\.|[^"\\])*"|,(\s*[}\]])/g, (m, end) => end ?? m);
+	return { value: JSON.parse(bare), plain: bare === body };
+}
+
+/** Whether to write `value` over what was read. Throws when the write would drop comments. */
+export function savable(plain: boolean, was: Obj, value: Obj, file = "models.json"): boolean {
+	if (JSON.stringify(was) === JSON.stringify(value)) return false;
+	if (!plain) throw new Error(`${file} has comments or trailing commas, so it was not rewritten. Add the entries there by hand.`);
+	return true;
+}
+
 /** Adds the missing entries to both objects; returns the ids it changed. An entry already set stays. */
 export function inherit(provider: string, models: Sized[], modelsJson: Obj, settings: Obj, declared: (id: string) => number | undefined): string[] {
 	const changed = new Set<string>();

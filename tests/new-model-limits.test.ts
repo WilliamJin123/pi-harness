@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { inherit } from "../lib/new-model-limits.ts";
+import { inherit, parseModels, savable } from "../lib/new-model-limits.ts";
 
 const M = 1_000_000;
 const model = (id: string, contextWindow: number) => ({ provider: "claude-bridge", id, contextWindow });
@@ -43,4 +43,14 @@ test("a set window smaller than the old one never takes the old reserve", () => 
 	const settings = tokens();
 	assert.deepEqual(inherit("claude-bridge", [model("claude-opus-5-6", M), model("claude-opus-5-7", 458_000)], json, settings, none), []);
 	assert.equal(settings.compaction.modelOverrides["claude-bridge/claude-opus-5-7"], undefined);
+});
+
+// pi lets models.json hold comments and trailing commas; a rewrite would lose them.
+test("models.json reads as pi reads it, and a commented one is not rewritten", () => {
+	const text = '\uFEFF{\n  // by hand\n  "providers": { "p": { "baseUrl": "http://x//y", "list": [1, 2,], }, },\n}\n';
+	const { value, plain } = parseModels(text);
+	assert.deepEqual(value, { providers: { p: { baseUrl: "http://x//y", list: [1, 2] } } });
+	assert.equal(savable(plain, value, value), false);
+	assert.throws(() => savable(plain, value, {}), /comments/);
+	assert.equal(savable(true, value, {}), true);
 });

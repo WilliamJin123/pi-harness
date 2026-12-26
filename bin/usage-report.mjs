@@ -6,7 +6,24 @@ import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 
 const file = process.argv[2] ?? `${homedir()}/.pi/agent/usage-log.jsonl`;
-const rows = readFileSync(file, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));
+let text;
+try {
+	text = readFileSync(file, "utf8");
+} catch (e) {
+	console.error(`Cannot read the usage log ${file} (${e.code}). Set piHarness.usageLog in pi settings, then run: usage-report <that path>`);
+	process.exit(1);
+}
+// A line cut off by a crash or a full disk must not hide the rest.
+let skipped = 0;
+const rows = text.split("\n").filter(Boolean).flatMap((l) => {
+	try {
+		return [JSON.parse(l)];
+	} catch {
+		skipped++;
+		return [];
+	}
+});
+if (skipped) console.error(`usage-report: skipped ${skipped} unreadable line(s) in ${file}`);
 const groups = new Map();
 let label = "(no mark)";
 for (const r of rows) {
