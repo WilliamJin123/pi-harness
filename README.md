@@ -50,6 +50,16 @@ Then pick Settings > Sidebar > "Sessions by folder". Sizes are in `ROW` at the t
 
 With this sidebar on, each pane's tab strip shows only its open session, since Paseo has no setting for that. File, terminal and helper tabs stay. It is a style rule on Paseo's page (`client/one-tab.ts`, tab width in `WIDTH`), so a Paseo update can bring the tabs back; checked on 0.22.4.
 
+## Paseo after a logout (macOS)
+
+Paseo's daemon outlives a logout, and macOS then keeps it from the Keychain: Claude's login and usage are gone in Paseo until the daemon starts again. This restarts it at your next login, only when it is from an earlier one:
+
+```sh
+bin/paseo-new-login.sh install   # "remove" takes it out
+```
+
+A pi that runs inside Paseo with no terminal stops with it; send it a message to go on. The job runs a copy in `~/.local/share/pi-harness/`, since a login job may not read `~/Documents`: run `install` again after a change. Log: `~/Library/Logs/paseo-new-login.log`.
+
 ## Limits
 
 - Skill lines run with `bash -c` in the session's working directory, 30 s each, all in parallel. A failed line shows `(command failed, exit N: cmd)`.
