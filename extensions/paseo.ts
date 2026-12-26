@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { type ExtensionAPI, type ExtensionContext, getAgentDir } from "@earendil-works/pi-coding-agent";
 import { type AskQuestion, askSummary, askThrough } from "../lib/paseo-ask.ts";
 import { PaseoLink } from "../lib/paseo-link.ts";
-import { daemonUp, listSession, paseoHome, pidFile, rename, setCommand } from "../lib/paseo-list.ts";
+import { daemonPid, daemonUp, listSession, paseoHome, pidFile, rename, setCommand } from "../lib/paseo-list.ts";
 
 const FORWARD = ["agent_start", "agent_end", "agent_settled", "turn_start", "turn_end", "message_start", "message_update", "message_end", "tool_execution_start", "tool_execution_update", "tool_execution_end"] as const;
 const STAND_IN = fileURLToPath(new URL("../bin/paseo-pi.mjs", import.meta.url));
@@ -48,8 +48,13 @@ export default function (pi: ExtensionAPI) {
 		}
 		void list(ctx);
 		// Paseo may start later. Terminals then take their turn over 10 s, not all at once.
+		// It also touches its pid file every few minutes, so only a new pid counts.
+		let known = daemonPid();
 		const changed = () => {
-			if (!daemonUp()) return;
+			const pid = daemonPid();
+			if (pid === known) return;
+			known = pid;
+			if (!pid) return;
 			listing = "no";
 			setTimeout(() => void list(ctx).catch(() => {}), 3000 + Math.random() * 10_000).unref();
 		};

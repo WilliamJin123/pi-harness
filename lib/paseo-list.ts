@@ -12,14 +12,17 @@ const APP_CLI = "/Applications/Paseo.app/Contents/Resources/bin/paseo";
 export const paseoHome = () => process.env.PASEO_HOME ?? join(homedir(), ".paseo");
 export const pidFile = () => join(paseoHome(), "paseo.pid");
 
-export function daemonUp(): boolean {
+/** The daemon's pid while it runs. */
+export function daemonPid(): number | undefined {
 	try {
-		process.kill(JSON.parse(readFileSync(pidFile(), "utf8")).pid, 0);
-		return true;
+		const { pid } = JSON.parse(readFileSync(pidFile(), "utf8"));
+		process.kill(pid, 0);
+		return pid;
 	} catch {
-		return false;
+		return undefined;
 	}
 }
+export const daemonUp = () => daemonPid() !== undefined;
 
 type Result = { ok: boolean; out: string; err: string };
 

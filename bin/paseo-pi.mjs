@@ -4,7 +4,7 @@
 // a message needs one, so a session file never has two writers.
 
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, statSync, watch } from "node:fs";
+import { existsSync, mkdirSync, statSync } from "node:fs";
 import { connect } from "node:net";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
@@ -15,6 +15,7 @@ const beside = join(dirname(process.execPath), "pi");
 const PI = process.env.PASEO_PI_BIN || (existsSync(beside) ? beside : "pi");
 const DIR = process.env.PASEO_PI_DIR || join(process.env.PI_CODING_AGENT_DIR || join(homedir(), ".pi", "agent"), "paseo");
 const RELOAD_MS = 15_000; // how long a terminal's /reload may keep Paseo waiting
+const LOOK_MS = 250; // how often to look for a terminal that opened the session
 
 const after = (flag) => (args.includes(flag) ? args[args.indexOf(flag) + 1] : undefined);
 if (after("--mode") !== "rpc" || args.includes("--no-session")) passThrough();
@@ -176,9 +177,15 @@ function link() {
 			else if (waiting.length) await open();
 		})();
 	}
-	watch(DIR, (_type, name) => {
-		if (id && name === `${id}.sock`) setTimeout(takeOver, 100);
-	});
+	// Not fs.watch: Paseo's daemon outlives a logout, and macOS then refuses its children file events (EMFILE).
+	const made = () => (socket() && statSync(socket(), { throwIfNoEntry: false })?.birthtimeMs) || 0;
+	let seen = made();
+	setInterval(() => {
+		const now = made();
+		if (now === seen) return;
+		seen = now;
+		if (now) void takeOver();
+	}, LOOK_MS).unref();
 
 	/** One line from Paseo. */
 	function take(l) {
