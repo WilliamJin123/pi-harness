@@ -48,6 +48,8 @@ paseo daemon config set pluginsEnabled true   # Paseo's switch for all plugins; 
 
 Then pick Settings > Sidebar > "Sessions by folder". Sizes are in `ROW` at the top of `client/session-list.tsx`; `paseo plugin reload session-sidebar` applies a change. A split holds sessions of one folder only, a limit of Paseo.
 
+With this sidebar on, each pane's tab strip shows only its open session, since Paseo has no setting for that. File, terminal and helper tabs stay. It is a style rule on Paseo's page (`client/one-tab.ts`, tab width in `WIDTH`), so a Paseo update can bring the tabs back; checked on 0.22.4.
+
 ## Limits
 
 - Skill lines run with `bash -c` in the session's working directory, 30 s each, all in parallel. A failed line shows `(command failed, exit N: cmd)`.

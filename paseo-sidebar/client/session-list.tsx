@@ -3,6 +3,7 @@ import { type AgentRef, type PluginSidebarViewProps, type ProjectRef, useAgent, 
 import { Icon, ProjectIcon, ScrollView, useToast } from "@getpaseo/plugin/client/ui";
 import { type ReactNode, useEffect, useState } from "react";
 import { ActivityIndicator, Pressable, Text, View } from "react-native";
+import { useOneTab } from "./one-tab";
 import { ago, stateOf } from "./rows";
 
 type Shared = PluginSidebarViewProps & { now: number };
@@ -42,6 +43,7 @@ function Folder({ project, ...shared }: Shared & { project: ProjectRef }) {
 	const newest = useAgent(sessions[0] ?? "");
 	const paseo = usePaseo();
 	const toast = useToast();
+	useOneTab(sessions.map((a) => a.id));
 	if (!me) return null;
 	const toggle = () => {
 		if (open) folded.add(project.key);
