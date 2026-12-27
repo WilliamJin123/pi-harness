@@ -82,11 +82,13 @@ test("reads the branch: prompts, calls, and where two branches part", () => {
 		msg("3", "toolResult", [], { toolCallId: "e1", toolName: "edit", isError: false }),
 		msg("4", "toolResult", [], { toolCallId: "e2", toolName: "write", isError: true }),
 		msg("5", "user", [{ type: "image" }]),
+		msg("6", "user", [{ type: "text", text: "" }]),
+		msg("7", "user", []),
 	];
 	assert.deepEqual(prompts(branch).map((p) => p.text), ["(picture)", "first thing"]);
 	assert.deepEqual(calls(branch), { edits: ["e1", "s1"], direct: ["e1"], shell: 1, agents: 1, seen: 0 });
 	const { left, joined } = between(branch, [...branch.slice(0, 2), msg("9", "user", "x")]);
-	assert.deepEqual([left.map((e) => e.id), joined.map((e) => e.id)], [["3", "4", "5"], ["9"]]);
+	assert.deepEqual([left.map((e) => e.id), joined.map((e) => e.id)], [["3", "4", "5", "6", "7"], ["9"]]);
 });
 
 test("a rewind can be undone until the next message", () => {

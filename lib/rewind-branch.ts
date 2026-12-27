@@ -16,10 +16,13 @@ export type Calls = { edits: string[]; direct: string[]; shell: number; agents: 
 const textOf = (content: any): string =>
 	typeof content === "string" ? content : (content ?? []).filter((b: any) => b.type === "text").map((b: any) => b.text).join(" ");
 
-/** The user's messages on a branch, newest first. */
+const hasContent = (content: any): boolean =>
+	typeof content === "string" ? content.trim() !== "" : (content ?? []).some((b: any) => b.type !== "text" || b.text.trim() !== "");
+
+/** The user's messages on a branch, newest first. One with nothing in it is not his: pi-context-view leaves such a turn. */
 export function prompts(branch: any[]): Prompt[] {
 	return branch
-		.filter((e) => e.type === "message" && e.message.role === "user")
+		.filter((e) => e.type === "message" && e.message.role === "user" && hasContent(e.message.content))
 		.map((e) => ({ id: e.id, text: textOf(e.message.content).replace(/\s+/g, " ").trim() || "(picture)", at: Date.parse(e.timestamp) }))
 		.reverse();
 }
